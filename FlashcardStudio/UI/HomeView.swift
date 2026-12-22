@@ -31,7 +31,7 @@ struct HomeView: View {
             else if model.root.notes.isEmpty { empty }
             else { courses }
         }
-        .background(Palette.bg.ignoresSafeArea())
+        .background { LinearGradient(colors: [Palette.violetSoft, Palette.bg], startPoint: .top, endPoint: .center).ignoresSafeArea() }
         .overlay {
             if let at = model.importing {
                 ProgressView(at.isEmpty ? "Copying your notes…" : "Copying your notes… \(at)").padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -123,9 +123,10 @@ struct HomeView: View {
         let canStart = first.map { model.due($0.deck) > 0 } ?? false
         return Pages(side: canStart ? SideAction(symbol: "play.fill", label: "Start") { begin(first!.id) } : nil) {
             if let first { lead(first) }
+            if let stats = model.stats { WeekCard(stats: stats) }
         } right: {
             if mine.count > 1 {
-                Text("Other courses").topicLine()
+                Text("Other courses").topicLine().padding(.top, 4)
                 ForEach(mine.dropFirst()) { row($0) }
             }
         } actions: {
@@ -136,40 +137,58 @@ struct HomeView: View {
     private func dueCounts(_ course: Course) -> (new: Int, learning: Int, reviews: Int) { model.counts[course.id] ?? (0, 0, 0) }
     private func started(_ progress: Progress) -> String { "\(progress.started.formatted()) of \(progress.total.formatted()) cards started" }
 
+    private func look(_ course: Course) -> CourseLook { CourseLook(course, at: model.courses.firstIndex { $0.id == course.id } ?? 0) }
+
     /// The course studied last: a tap starts it.
     private func lead(_ course: Course) -> some View {
-        let progress = model.progress[course.id] ?? Progress([])
-        return VStack(alignment: .leading, spacing: 14) {
+        let progress = model.progress[course.id] ?? Progress([]), due = dueCounts(course)
+        return VStack(alignment: .leading, spacing: 18) {
             Button { begin(course.id) } label: {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(course.title).heading(30).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
-                    ProgressLine(progress: progress, height: 12)
-                    Text(started(progress)).font(.subheadline).foregroundStyle(Palette.muted)
-                    DueLine(counts: dueCounts(course)).font(.headline)
+                VStack(alignment: .leading, spacing: 18) {
+                    Row(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(course.title).heading(32).multilineTextAlignment(.leading)
+                            Text(started(progress)).font(.subheadline)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        ShareRing(progress: progress)
+                    }
+                    Wrap {
+                        if due.new + due.learning + due.reviews == 0 { Pill(text: "Done for today", symbol: "checkmark") }
+                        if due.new > 0 { Pill(text: "\(due.new) new", symbol: "sparkles") }
+                        if due.learning > 0 { Pill(text: "\(due.learning) learning", symbol: "arrow.clockwise") }
+                        if due.reviews > 0 { Pill(text: "\(due.reviews) to review", symbol: "clock.fill") }
+                        if let pace = model.paces[course.id] {
+                            Pill(text: pace.daysLeft == 1 ? "Exam tomorrow" : "Exam in \(pace.daysLeft) days", symbol: "calendar")
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("lead course")
-            if let pace = model.paces[course.id] {
-                Label(pace.daysLeft == 1 ? "Exam tomorrow" : "Exam in \(pace.daysLeft) days", systemImage: "calendar").font(.subheadline).foregroundStyle(Palette.violetInk)
+            Button { sheet = .course(course) } label: {
+                Text("Units and exam date").font(.headline).foregroundStyle(look(course).from).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 48)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            if let stats = model.stats, stats.streak > 0 {
-                Label("\(stats.streak)-day streak · \(stats.today) answered today", systemImage: "flame.fill").font(.subheadline).foregroundStyle(Palette.orangeInk)
-            }
-            Button("Units and exam date") { sheet = .course(course) }.buttonStyle(.soft)
+            .buttonStyle(PressStyle())
         }
-        .cardStyle()
+        .modifier(CoursePanel(look: look(course)))
     }
 
     private func row(_ course: Course) -> some View {
         let progress = model.progress[course.id] ?? Progress([])
         return HStack(spacing: 4) {
             Button { begin(course.id) } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(course.title).font(.headline).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
-                    ProgressLine(progress: progress, height: 6)
-                    DueLine(counts: dueCounts(course)).font(.subheadline)
+                HStack(spacing: 14) {
+                    CourseMark(look: look(course))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(course.title).font(.headline).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
+                        DueLine(counts: dueCounts(course)).font(.subheadline)
+                        if progress.started > 0 { ProgressLine(progress: progress, height: 6, ink: look(course).fill) }
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
             }
@@ -181,8 +200,8 @@ struct HomeView: View {
             .accessibilityLabel("Units and exam date of \(course.title)")
         }
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 12)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1.5))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1.5))
     }
 
     private func begin(_ id: String, _ practising: Bool = false) {

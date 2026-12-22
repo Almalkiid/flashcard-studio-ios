@@ -4,13 +4,14 @@ import SwiftUI
 struct ProgressLine: View {
     let progress: Progress
     var height: CGFloat = 10
+    var ink = LinearGradient(colors: [Palette.main], startPoint: .leading, endPoint: .trailing)
 
     var body: some View {
         GeometryReader { geo in
             Capsule().fill(Palette.track)
                 .overlay(alignment: .leading) {
                     // A first card already shows
-                    if progress.started > 0 { Capsule().fill(Palette.main).frame(width: max(height, geo.size.width * progress.share)) }
+                    if progress.started > 0 { Capsule().fill(ink).frame(width: max(height, geo.size.width * progress.share)) }
                 }
         }
         .frame(height: height)
