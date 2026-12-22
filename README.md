@@ -7,6 +7,10 @@ It reads the same notes as the [Flashcard Studio plugin for Obsidian](https://gi
 ## What it does
 
 - **Decks are folders.** Pick a folder of notes and the app copies it in. The folder you picked is only read.
+- **Courses first.** The first screen shows the courses you are studying: a folder with its units. One tap starts today's cards.
+- **Units in order.** New cards follow the order of the notes, and any unit can be studied alone.
+- **Exam date.** Set it for a course, and the app works out how many new cards a day finish it in time.
+- **Weak cards.** Practise the ones you keep forgetting. Practice does not change their schedule.
 - **Every kind of text card:** `question::answer`, `question:::answer` in both directions, several lines with `?` or `??`, blanks with `{{word}}` (and `==word==` if you turn it on), and callouts.
 - **Multiple choice** from a task list in the answer.
 - **Spaced repetition with FSRS-7**, with daily limits, undo, flags, and cards set aside.
@@ -23,7 +27,9 @@ The first start offers a small sample deck.
 
 ## Your notes
 
-The app's notes are in the Files app, in **On My iPhone › Flashcard Studio › Decks**. Deleting the app deletes them, so keep a copy. Copying the same folder in again adds only the notes that are new; a note that is already there keeps its text and its schedule.
+The app's notes are in the Files app, in **On My iPhone › Flashcard Studio › Decks**. Deleting the app deletes them, so keep a copy.
+
+**Update cards**, in the menu on the first screen, reads the folder you copied in again. New and changed cards come in, cards that are gone from the folder are removed, and every card that did not change keeps its schedule. Cards you added or changed in the app are kept. The notes as they were before are in **Before updates**, next to **Decks**.
 
 ## Tests
 

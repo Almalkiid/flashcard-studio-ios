@@ -32,9 +32,9 @@ final class StudyTests: XCTestCase {
     }
 
     func testStudyTheWholeSample() {
-        XCTAssertTrue(app.staticTexts["10 cards to study"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["10 new"].waitForExistence(timeout: 15))
         picture("home")
-        app.buttons["Study now"].tap()
+        app.buttons["Start"].tap()
         XCTAssertTrue(app.staticTexts["10 cards left"].waitForExistence(timeout: 5))
         var seen: Set<String> = []
         for turn in 1...10 {
@@ -67,8 +67,8 @@ final class StudyTests: XCTestCase {
     }
 
     func testAnswerAllThenStatistics() {
-        XCTAssertTrue(app.buttons["Study now"].waitForExistence(timeout: 15))
-        app.buttons["Study now"].tap()
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 15))
+        app.buttons["Start"].tap()
         for turn in 1...10 {
             let show = app.buttons["Show answer"], check = app.buttons["Check"]
             if show.waitForExistence(timeout: 2) { show.tap() } else {
@@ -85,16 +85,16 @@ final class StudyTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["You answered 10 cards."].waitForExistence(timeout: 5))
         picture("done")
-        app.buttons["Back to decks"].tap()
-        XCTAssertTrue(app.staticTexts["All done"].waitForExistence(timeout: 5))
+        app.buttons["Back to courses"].tap()
+        XCTAssertTrue(app.staticTexts["Done for today"].waitForExistence(timeout: 5))
         app.buttons["Statistics"].tap()
         XCTAssertTrue(app.staticTexts["Answers in the last 14 days"].waitForExistence(timeout: 5))
         picture("statistics")
     }
 
     func testSetAsideUndoAndBringBack() {
-        XCTAssertTrue(app.buttons["Study now"].waitForExistence(timeout: 15))
-        app.buttons["Study now"].tap()
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 15))
+        app.buttons["Start"].tap()
         XCTAssertTrue(app.staticTexts["10 cards left"].waitForExistence(timeout: 5))
         func setAside() {
             Thread.sleep(forTimeInterval: 0.6)
@@ -109,11 +109,11 @@ final class StudyTests: XCTestCase {
         setAside()
         // Straight back into the deck: what was just saved is there
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.buttons["Study now"].waitForExistence(timeout: 5))
-        app.buttons["Study now"].tap()
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
+        app.buttons["Start"].tap()
         XCTAssertTrue(app.staticTexts["9 cards left"].waitForExistence(timeout: 5))
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts["9 cards to study"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["9 new"].waitForExistence(timeout: 5))
         app.buttons["Statistics"].tap()
         let row = app.buttons["set aside"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -125,8 +125,39 @@ final class StudyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No cards are set aside."].waitForExistence(timeout: 5))
     }
 
+    func testUnitsExamDateAndPractice() {
+        XCTAssertTrue(app.buttons["Units and exam date"].waitForExistence(timeout: 15))
+        app.buttons["Units and exam date"].tap()
+        let exam = app.switches["Exam date"]
+        XCTAssertTrue(exam.waitForExistence(timeout: 5))
+        exam.switches.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'new card' AND label CONTAINS 'a day until'")).firstMatch.waitForExistence(timeout: 5))
+        picture("course")
+        exam.switches.firstMatch.tap()
+        // One unit alone, and a card that is forgotten in it
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Trees'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Show answer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Trees"].exists)
+        app.buttons["Show answer"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        app.buttons["Again"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 10 cards started"].waitForExistence(timeout: 5))
+        app.buttons["Units and exam date"].tap()
+        app.buttons["Practise 1 weak card"].tap()
+        XCTAssertTrue(app.buttons["Show answer"].waitForExistence(timeout: 5))
+        app.buttons["Show answer"].tap()
+        XCTAssertFalse(app.buttons["Easy"].exists)
+        picture("practice")
+        Thread.sleep(forTimeInterval: 0.6)
+        app.buttons["Got it"].tap()
+        XCTAssertTrue(app.staticTexts["You answered 1 card."].waitForExistence(timeout: 5))
+    }
+
     func testAddAndEditACard() {
-        XCTAssertTrue(app.buttons["New card"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 15))
+        app.buttons["More"].tap()
         app.buttons["New card"].tap()
         let front = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'What do you want to remember?'")).firstMatch
         XCTAssertTrue(front.waitForExistence(timeout: 5))
@@ -139,8 +170,8 @@ final class StudyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 card added."].waitForExistence(timeout: 5))
         picture("new card")
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts["11 cards to study"].waitForExistence(timeout: 5))
-        app.buttons["My cards, 1 to study"].tap()
+        XCTAssertTrue(app.staticTexts["1 new"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My cards'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Highest mountain?"].waitForExistence(timeout: 5))
         app.buttons["Card options"].tap()
         app.buttons["Edit card"].tap()

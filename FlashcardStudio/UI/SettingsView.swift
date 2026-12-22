@@ -11,6 +11,7 @@ struct SettingsView: View {
             Section("Each day") {
                 Stepper("New cards: \(model.settings.limits.newCards)", value: $model.settings.limits.newCards, in: 0...500, step: 5)
                 Stepper("Reviews: \(model.settings.limits.reviews)", value: $model.settings.limits.reviews, in: 0...2000, step: 25)
+                Toggle("New cards in order", isOn: $model.newInOrder)
             }
             Section {
                 Stepper("Remember \(Int((model.settings.schedule.retention * 100).rounded()))%", value: $model.settings.schedule.retention, in: 0.8...0.95, step: 0.01)

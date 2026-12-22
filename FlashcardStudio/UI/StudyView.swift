@@ -11,6 +11,7 @@ final class StudyModel {
     /// The order the choices are shown in
     private(set) var order: [Int] = []
     private(set) var left = 0
+    private(set) var answered = 0
     private(set) var flag = 0
     private(set) var canUndo = false
     private(set) var next: Millis?
@@ -27,7 +28,10 @@ final class StudyModel {
         refresh()
     }
 
-    var headings: String { card?.question.headings.suffix(2).joined(separator: " › ") ?? "" }
+    /// Only the nearest heading, so it stays on one line
+    var headings: String { card?.question.headings.last ?? "" }
+    /// How far this sitting is, from 0 to 1
+    var share: Double { answered + left == 0 ? 0 : Double(answered) / Double(answered + left) }
     var isRight: Bool? { isShown ? choice?.isRight(picked) : nil }
     func label(_ grade: Grade) -> String {
         _ = datesWorkedOut
@@ -54,6 +58,7 @@ final class StudyModel {
     private func copyState() {
         let left = session.left
         self.left = left.new + left.learning + left.reviews
+        answered = session.answered
         canUndo = session.canUndo
         next = session.nextLearning
         flag = card?.meta.flag ?? 0
@@ -135,6 +140,7 @@ struct StudyView: View {
     var body: some View {
         VStack(spacing: 0) {
             bar
+            if model.card != nil { sitting }
             if model.card == nil { done } else { card }
         }
         .background(Palette.bg.ignoresSafeArea())
@@ -165,6 +171,16 @@ struct StudyView: View {
         }
         .foregroundStyle(Palette.main)
         .padding(.horizontal, 12).padding(.vertical, 4)
+    }
+
+    private var sitting: some View {
+        GeometryReader { geo in
+            Capsule().fill(Palette.track).overlay(alignment: .leading) { Capsule().fill(Palette.green).frame(width: geo.size.width * model.share) }
+        }
+        .frame(height: 6)
+        .padding(.horizontal, 18).padding(.bottom, 6)
+        .animation(.spring(duration: 0.4), value: model.share)
+        .accessibilityHidden(true)
     }
 
     private static let flags = [(1, "Red"), (2, "Orange"), (3, "Green"), (4, "Blue")]
@@ -219,7 +235,7 @@ struct StudyView: View {
                         Image(systemName: "flag.fill").foregroundStyle([Palette.red, Palette.orange, Palette.green, Palette.accent][min(model.flag, 4) - 1])
                             .accessibilityLabel("Flag: \(Self.flags.first { $0.0 == model.flag }?.1 ?? "other")")
                     }
-                    Text(model.headings.isEmpty ? "Question" : Inline.read(model.headings)).topicLine()
+                    Text(model.headings.isEmpty ? "Question" : Inline.read(model.headings)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).lines(1)
                 }
                 .padding(.top, 12)
                 Spacer()
@@ -238,7 +254,7 @@ struct StudyView: View {
                 Spacer()
                 SpeakButton(text: spoken, label: "Read the answer aloud")
             }
-            CardTextView(text)
+            CardTextView(text, leads: true)
         }
         .cardStyle()
     }
@@ -290,11 +306,12 @@ struct StudyView: View {
 
     private var grades: some View {
         // Four in a row, or two rows of two at very large text, so the answer stays in view
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: type.isAccessibilitySize ? 2 : 4), spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: type.isAccessibilitySize || model.session.isPractice ? 2 : 4), spacing: 8) {
             grade(.again, "Again", Palette.redInk, Palette.redSoft)
-            grade(.hard, "Hard", Palette.orangeInk, Palette.orangeSoft)
-            grade(.good, "Good", Palette.greenInk, Palette.greenSoft)
-            grade(.easy, "Easy", Palette.blueInk, Palette.blueSoft)
+            // Practice sets no dates, so there is only known or not
+            if !model.session.isPractice { grade(.hard, "Hard", Palette.orangeInk, Palette.orangeSoft) }
+            grade(.good, model.session.isPractice ? "Got it" : "Good", Palette.greenInk, Palette.greenSoft)
+            if !model.session.isPractice { grade(.easy, "Easy", Palette.blueInk, Palette.blueSoft) }
         }
     }
 
@@ -304,7 +321,7 @@ struct StudyView: View {
         return Button { model.answer(grade) } label: {
             VStack(spacing: 2) {
                 Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-                Text(model.label(grade)).font(.caption)
+                if !model.session.isPractice { Text(model.label(grade)).font(.caption) }
             }
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, minHeight: 58)
@@ -312,7 +329,7 @@ struct StudyView: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(ink.opacity(fits ? 1 : 0.25), lineWidth: fits ? 2.5 : 1.5))
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel("\(name), next in \(model.label(grade))")
+        .accessibilityLabel(model.session.isPractice ? name : "\(name), next in \(model.label(grade))")
         .accessibilityIdentifier(name)
     }
 
@@ -327,7 +344,7 @@ struct StudyView: View {
                     ?? (model.session.answered == 1 ? "You answered 1 card." : "You answered \(model.session.answered) cards."))
                     .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 if model.next != nil { Button("Look again") { model.again() }.buttonStyle(.soft) }
-                Button("Back to decks") { dismiss() }.buttonStyle(.main)
+                Button("Back to courses") { dismiss() }.buttonStyle(.main)
             }
             .padding(24).frame(maxWidth: 420).frame(maxWidth: .infinity)
         }

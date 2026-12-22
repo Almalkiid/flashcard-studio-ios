@@ -15,6 +15,8 @@ public struct ReviewSettings: Equatable, Sendable {
     public var learnAhead = 20.0
     /// Forgotten this many times, a card is set aside; 0 for never
     public var leechAfter = 8
+    /// New cards come in the order of the notes; otherwise shuffled by the day
+    public var newInOrder = false
     public init() {}
 }
 
@@ -79,6 +81,23 @@ public final class ReviewSession {
     /// When the dates on the buttons were worked out, and when the card came on screen
     private var shownAt: Millis = 0
     private var askedAt: Millis = 0
+    /// Practice: the cards are only shown again, and nothing is saved
+    public let isPractice: Bool
+
+    /// Shows these cards until each is known once. Their schedules do not change.
+    public init(practising cards: [Card], notes: [Note], settings: ReviewSettings, storage: NoteStorage,
+                now: @escaping () -> Millis = { (Date().timeIntervalSince1970 * 1000).rounded(.down) }) {
+        self.settings = settings
+        self.storage = storage
+        self.notes = notes
+        self.now = now
+        newId = CardMeta.newId
+        history = []
+        scheduler = Scheduler(settings.schedule)
+        isPractice = true
+        queue = cards
+        advance()
+    }
 
     public init(notes: [Note], settings: ReviewSettings, history: [LogEntry], storage: NoteStorage,
                 now: @escaping () -> Millis = { (Date().timeIntervalSince1970 * 1000).rounded(.down) },
@@ -90,6 +109,7 @@ public final class ReviewSession {
         self.newId = newId
         self.history = history
         scheduler = Scheduler(settings.schedule)
+        isPractice = false
         advance()
     }
 
@@ -98,7 +118,7 @@ public final class ReviewSession {
         let time = now(), cards = notes.flatMap(\.cards)
         day = Day.of(time)
         today = TodayCounts(history, since: Day.start(Day.of(time)) ?? time)
-        queue = Self.order(cards.filter { Self.isAvailable($0, time) && ($0.schedule == nil || $0.schedule!.due <= time) }, day: Day.of(time))
+        queue = Self.order(cards.filter { Self.isAvailable($0, time) && ($0.schedule == nil || $0.schedule!.due <= time) }, day: Day.of(time), newInOrder: settings.newInOrder)
         // Steps begun earlier today come back in this sitting
         waiting = cards.filter { Self.isAvailable($0, time) && $0.schedule.map { $0.interval < 1 && $0.due > time && $0.state != .new } ?? false }
     }
@@ -108,23 +128,25 @@ public final class ReviewSession {
     }
 
     /// Learning steps first, then reviews, then new cards; shuffled by the day, so the order stays the same all day.
-    static func order(_ cards: [Card], day: String) -> [Card] {
+    static func order(_ cards: [Card], day: String, newInOrder: Bool = false) -> [Card] {
         func rank(_ card: Card) -> Int { card.schedule == nil || card.schedule!.state == .new ? 2 : card.schedule!.state == .review ? 1 : 0 }
-        return cards.map { (rank($0), $0.schedule.flatMap { $0.state != .review ? $0.due : nil } ?? 0, cyrb53("\(day)|\($0.question.hash)|\($0.index)"), $0) }
+        let cards = cards.enumerated().map { ($0, $1) }
+        return cards.map { at, card in (rank(card), card.schedule.flatMap { $0.state != .review && !(newInOrder && $0.state == .new) ? $0.due : nil } ?? 0,
+                                       newInOrder && rank(card) == 2 ? String(format: "%014d", at) : cyrb53("\(day)|\(card.question.hash)|\(card.index)"), card) }
             .sorted { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }.map(\.3)
     }
 
     private func isNew(_ card: Card) -> Bool { card.schedule == nil || card.schedule!.state == .new }
 
     private func isOverLimit(_ card: Card) -> Bool {
-        guard settings.limits.on else { return false }
+        guard settings.limits.on, !isPractice else { return false }
         if isNew(card) { return today.newDone >= settings.limits.newCards }
         return card.schedule!.state == .review && !today.counted(card.meta.id) && today.reviewsDone >= settings.limits.reviews
     }
 
     /// Cards left today, within the limits.
     public var left: (new: Int, learning: Int, reviews: Int) {
-        Self.counts(queue + waiting, today: today, limits: settings.limits)
+        isPractice ? (0, 0, queue.count) : Self.counts(queue + waiting, today: today, limits: settings.limits)
     }
 
     /// The cards of a deck to study today.
@@ -149,7 +171,7 @@ public final class ReviewSession {
     /// Looks for the next card again, as after waiting for a learning step.
     public func advance() {
         let time = now()
-        if Day.of(time) != day { fill() }
+        if !isPractice, Day.of(time) != day { fill() }
         let ready = waiting.filter { $0.schedule!.due <= time }.sorted { $0.schedule!.due < $1.schedule!.due }
         waiting.removeAll { card in ready.contains { $0 === card } }
         queue.insert(contentsOf: ready, at: 0)
@@ -187,6 +209,15 @@ public final class ReviewSession {
     /// Schedules the card, saves it in its note, then records it. A save that fails changes nothing.
     @discardableResult
     public func answer(_ grade: Grade) throws -> AnswerResult {
+        if isPractice {
+            guard let card = current else { return .noteChanged }
+            remove(card)
+            if grade == .again { queue.append(card) }
+            answered += 1
+            last = card
+            advance()
+            return .saved
+        }
         // Dates worked out long ago no longer fit, as when the phone was put away with a card open
         refreshDates()
         guard let card = current, var next = answers[grade] else { return .noteChanged }

@@ -4,10 +4,13 @@ import SwiftUI
 struct CardTextView: View {
     let blocks: [TextBlock]
     var size: Font = .body
+    /// The first line is the answer itself, so it is larger than the details under it
+    private var leads = false
 
-    init(_ text: String, size: Font = .body) {
+    init(_ text: String, size: Font = .body, leads: Bool = false) {
         blocks = TextBlock.read(text)
         self.size = size
+        self.leads = leads
     }
     private init(blocks: [TextBlock], size: Font) {
         self.blocks = blocks
@@ -16,7 +19,10 @@ struct CardTextView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in draw(block) }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
+                if leads, at == 0, blocks.count > 1, case .paragraph(let text) = block { Text(Inline.read(text)).font(.title3).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true) }
+                else { draw(block) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -26,6 +32,7 @@ struct CardTextView: View {
         switch block {
         case .paragraph(let text): words(text)
         case .heading(let text): Text(Inline.read(text)).font(.headline).foregroundStyle(Palette.text)
+        case .item(_, _, let text) where Aside(text) != nil: aside(text, Aside(text)!)
         case .item(let depth, let mark, let text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(mark).font(size).foregroundStyle(Palette.muted)
@@ -45,6 +52,32 @@ struct CardTextView: View {
 
     private func words(_ text: String) -> some View {
         Text(Inline.read(text)).font(size).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A list item that starts with "Example" or "Exam trap" stands out in its own colour.
+    private enum Aside {
+        case example, warning, tip
+        init?(_ text: String) {
+            let start = text.replacingOccurrences(of: "*", with: "").lowercased()
+            if start.hasPrefix("example") { self = .example }
+            else if start.hasPrefix("exam trap") { self = .warning }
+            else if start.hasPrefix("memory help") || start.hasPrefix("memory tip") { self = .tip }
+            else { return nil }
+        }
+    }
+    private func aside(_ text: String, _ kind: Aside) -> some View {
+        let (symbol, ink, soft): (String, Color, Color) = switch kind {
+        case .example: ("quote.bubble.fill", Palette.violetInk, Palette.violetSoft)
+        case .warning: ("exclamationmark.triangle.fill", Palette.orangeInk, Palette.orangeSoft)
+        case .tip: ("lightbulb.fill", Palette.greenInk, Palette.greenSoft)
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(ink).accessibilityHidden(true)
+            words(text)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func table(_ rows: [[String]]) -> some View {
@@ -103,6 +136,8 @@ enum Inline {
     private static let span = try! NSRegularExpression(pattern: "<(/?)(span|font|mark|br|b|strong|i|em|u|s|sub|sup|small|div|p)\\b([^>]*)>", options: .caseInsensitive)
 
     private static func marked(_ text: String) -> String {
+        // ==Highlighted== words are shown in colour
+        let text = text.contains("==") ? text.replacingOccurrences(of: #"==(?=\S)([^=\n]+?)(?<=\S)=="#, with: "<span purple>$1</span>", options: .regularExpression) : text
         guard text.contains("<") else { return text }
         let source = text as NSString
         var out = "", at = 0

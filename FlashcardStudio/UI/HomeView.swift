@@ -7,16 +7,21 @@ struct HomeView: View {
     @State private var study: Study?
     @State private var sheet: Sheet?
     @State private var importing = false
-    @State private var open: Set<String> = []
+    /// What to start once the sheet has gone
+    @State private var next: (id: String, practising: Bool)?
 
     struct Study: Identifiable { let id = UUID(); let name: String; let model: StudyModel }
-    enum Sheet: String, Identifiable { case add, stats, settings; var id: String { rawValue } }
-
-    /// A folder that only holds one other folder is passed over, so the list starts where there is a choice.
-    private var top: Deck {
-        var deck = model.root
-        while deck.decks.count == 1, deck.notes.count == deck.decks[0].notes.count, !deck.decks[0].decks.isEmpty { deck = deck.decks[0] }
-        return deck
+    enum Sheet: Identifiable {
+        case add, stats, settings, choose, course(Course)
+        var id: String {
+            switch self {
+            case .add: "add"
+            case .stats: "stats"
+            case .settings: "settings"
+            case .choose: "choose"
+            case .course(let course): course.id
+            }
+        }
     }
 
     var body: some View {
@@ -24,48 +29,68 @@ struct HomeView: View {
             bar
             if model.isLoading { ProgressView("Reading your cards…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if model.root.notes.isEmpty { empty }
-            else { decks }
+            else { courses }
         }
         .background(Palette.bg.ignoresSafeArea())
         .overlay {
-            if model.isImporting {
-                ProgressView("Copying your notes…").padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if let at = model.importing {
+                ProgressView(at.isEmpty ? "Copying your notes…" : "Copying your notes… \(at)").padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
         .fullScreenCover(item: $study, onDismiss: model.endStudy) { study in
             BookReader { _ in StudyView(name: study.name, model: study.model) }.fontDesign(.rounded).tint(Palette.main)
         }
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: $sheet, onDismiss: afterSheet) { sheet in
             NavigationStack {
                 switch sheet {
                 case .add: AddCardView(decks: names(model.root))
                 case .stats: StatsView()
                 case .settings: SettingsView()
+                case .choose: ChooseCoursesView()
+                case .course(let course): CourseView(course: course, exam: model.exam(of: course)) { next = ($0, $1); self.sheet = nil }
                 }
             }
             .fontDesign(.rounded).tint(Palette.main)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
             switch result {
-            case .success(let folder): model.importFolder(folder)
+            case .success(let folder): model.bringIn([folder])
             case .failure(let error): model.message = error.localizedDescription
             }
         }
         .alert("Flashcard Studio", isPresented: Binding { model.message != nil } set: { if !$0 { model.message = nil } }) {
             Button("OK") {}
         } message: { Text(model.message ?? "") }
+        .onChange(of: model.courses.count, initial: true) { offerChoice() }
+        .onChange(of: model.message) { offerChoice() }
+    }
+
+    /// The first time there are several courses, the ones being studied are asked for.
+    private func offerChoice() {
+        guard model.chosen == nil, model.courses.count > 2, sheet == nil, study == nil, model.message == nil, model.importing == nil else { return }
+        sheet = .choose
+    }
+    private func afterSheet() {
+        guard let (id, practising) = next else { return }
+        next = nil
+        begin(id, practising)
     }
 
     private func names(_ deck: Deck) -> [String] { (deck.id.isEmpty ? [] : [deck.id]) + deck.decks.flatMap(names) }
 
     private var bar: some View {
         HStack(spacing: 4) {
-            Text("Flashcards").heading(26).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.5)
+            Text("My courses").heading(26).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.5)
             Spacer()
-            icon("plus", "New card") { sheet = .add }
-            icon("folder.badge.plus", "Copy in a folder of notes") { importing = true }
             icon("chart.bar.fill", "Statistics") { sheet = .stats }
             icon("gearshape.fill", "Settings") { sheet = .settings }
+            Menu {
+                Button("Update cards", systemImage: "arrow.down.circle") { if !model.update() { importing = true } }
+                Button("Add a folder", systemImage: "folder.badge.plus") { importing = true }
+                Button("New card", systemImage: "plus") { sheet = .add }
+                Button("Choose courses", systemImage: "checklist") { sheet = .choose }
+            } label: { Image(systemName: "ellipsis.circle.fill").font(.system(size: 19, weight: .semibold)).foregroundStyle(Palette.main).frame(width: 44, height: 44) }
+                .accessibilityLabel("More")
         }
         .padding(.horizontal, 18).padding(.vertical, 6)
     }
@@ -93,88 +118,76 @@ struct HomeView: View {
         .defaultScrollAnchor(.center)
     }
 
-    private var decks: some View {
-        let count = model.due(model.root)
-        return Pages(side: count > 0 ? SideAction(symbol: "play.fill", label: "Study now") { begin(model.root) } : nil) {
-            today(count)
+    private var courses: some View {
+        let mine = model.myCourses, first = mine.first
+        let canStart = first.map { model.due($0.deck) > 0 } ?? false
+        return Pages(side: canStart ? SideAction(symbol: "play.fill", label: "Start") { begin(first!.id) } : nil) {
+            if let first { lead(first) }
         } right: {
-            Text("Decks").topicLine()
-            ForEach(rows(top.decks.isEmpty ? [top] : top.decks, 0), id: \.deck.id) { row(for: $0.deck, $0.depth) }
+            if mine.count > 1 {
+                Text("Other courses").topicLine()
+                ForEach(mine.dropFirst()) { row($0) }
+            }
         } actions: {
-            if count > 0 { Button("Study now") { begin(model.root) }.buttonStyle(.main) }
+            if canStart { Button("Start") { begin(first!.id) }.buttonStyle(.main) }
         }
     }
 
-    private func today(_ count: Int) -> some View {
-        let counts = model.counts[model.root.id] ?? (0, 0, 0)
+    private func dueCounts(_ course: Course) -> (new: Int, learning: Int, reviews: Int) { model.counts[course.id] ?? (0, 0, 0) }
+    private func started(_ progress: Progress) -> String { "\(progress.started.formatted()) of \(progress.total.formatted()) cards started" }
+
+    /// The course studied last: a tap starts it.
+    private func lead(_ course: Course) -> some View {
+        let progress = model.progress[course.id] ?? Progress([])
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Today").topicLine()
-            Text(count == 0 ? "All done" : count == 1 ? "1 card to study" : "\(count) cards to study").heading(30).foregroundStyle(Palette.text)
-                .accessibilityIdentifier("today")
-            Row(spacing: 10) {
-                stat(counts.new, "new", Palette.blueInk, Palette.blueSoft)
-                stat(counts.learning, "learning", Palette.orangeInk, Palette.orangeSoft)
-                stat(counts.reviews, "to review", Palette.greenInk, Palette.greenSoft)
+            Button { begin(course.id) } label: {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(course.title).heading(30).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
+                    ProgressLine(progress: progress, height: 12)
+                    Text(started(progress)).font(.subheadline).foregroundStyle(Palette.muted)
+                    DueLine(counts: dueCounts(course)).font(.headline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            if let stats = model.stats {
-                Text(stats.streak > 0 ? "\(stats.streak)-day streak · \(stats.today) answered today" : "Answer a card to start a streak.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
+            .buttonStyle(PressStyle())
+            .accessibilityIdentifier("lead course")
+            if let pace = model.paces[course.id] {
+                Label(pace.daysLeft == 1 ? "Exam tomorrow" : "Exam in \(pace.daysLeft) days", systemImage: "calendar").font(.subheadline).foregroundStyle(Palette.violetInk)
             }
+            if let stats = model.stats, stats.streak > 0 {
+                Label("\(stats.streak)-day streak · \(stats.today) answered today", systemImage: "flame.fill").font(.subheadline).foregroundStyle(Palette.orangeInk)
+            }
+            Button("Units and exam date") { sheet = .course(course) }.buttonStyle(.soft)
         }
         .cardStyle()
     }
 
-    private func stat(_ value: Int, _ label: String, _ ink: Color, _ soft: Color) -> some View {
-        VStack(spacing: 2) {
-            Text("\(value)").font(.title2.bold())
-            Text(label).font(.caption)
-        }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity).padding(.vertical, 10)
-        .background(soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func rows(_ decks: [Deck], _ depth: Int) -> [(deck: Deck, depth: Int)] {
-        decks.flatMap { [($0, depth)] + (open.contains($0.id) ? rows($0.decks, depth + 1) : []) }
-    }
-
-    private func row(for deck: Deck, _ depth: Int) -> some View {
-        let count = model.due(deck), isOpen = open.contains(deck.id)
+    private func row(_ course: Course) -> some View {
+        let progress = model.progress[course.id] ?? Progress([])
         return HStack(spacing: 4) {
-            Button { begin(deck) } label: {
-                HStack(spacing: 10) {
-                    Text(deck.name).font(.headline).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    if count > 0 {
-                        Text("\(count)").font(.subheadline.bold()).foregroundStyle(Palette.violetInk)
-                            .padding(.horizontal, 10).padding(.vertical, 4).background(Palette.violetSoft, in: Capsule())
-                    } else {
-                        Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(Palette.green)
-                    }
+            Button { begin(course.id) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(course.title).font(.headline).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
+                    ProgressLine(progress: progress, height: 6)
+                    DueLine(counts: dueCounts(course)).font(.subheadline)
                 }
-                .frame(minHeight: 48).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .accessibilityLabel(count > 0 ? "\(deck.name), \(count) to study" : "\(deck.name), done for today")
-            if !deck.decks.isEmpty {
-                Button { withAnimation(.spring(duration: 0.3)) { if isOpen { open.remove(deck.id) } else { open.insert(deck.id) } } } label: {
-                    Image(systemName: "chevron.down").font(.subheadline.bold()).foregroundStyle(Palette.muted)
-                        .rotationEffect(.degrees(isOpen ? 180 : 0)).frame(width: 44, height: 48)
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(isOpen ? "Hide the decks in \(deck.name)" : "Show the decks in \(deck.name)")
+            Button { sheet = .course(course) } label: {
+                Image(systemName: "list.bullet").font(.headline).foregroundStyle(Palette.main).frame(width: 44, height: 48)
             }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Units and exam date of \(course.title)")
         }
-        .padding(.leading, 14).padding(.trailing, deck.decks.isEmpty ? 14 : 2)
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 12)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1.5))
-        .padding(.leading, CGFloat(depth) * 16)
     }
 
-    private func begin(_ deck: Deck) {
+    private func begin(_ id: String, _ practising: Bool = false) {
         Task {
-            guard let (name, session) = await model.begin(deck.id) else { return }
+            guard let (name, session) = await model.begin(id, practising: practising) else { return }
             // Something else was opened in the meantime, so the cards could not come up
             guard sheet == nil, !importing, model.message == nil else { return model.endStudy() }
             study = Study(name: name, model: StudyModel(session))
