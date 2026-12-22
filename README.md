@@ -14,7 +14,7 @@ It reads the same notes as the [Flashcard Studio plugin for Obsidian](https://gi
 - **Every kind of text card:** `question::answer`, `question:::answer` in both directions, several lines with `?` or `??`, blanks with `{{word}}` (and `==word==` if you turn it on), and callouts.
 - **Multiple choice** from a task list in the answer.
 - **Spaced repetition with FSRS-7**, with daily limits, undo, flags, and cards set aside.
-- **Read aloud** with the best voice on the phone.
+- **Read aloud** with the best voice on the phone, or with your own recordings: put them in **On My iPhone › Flashcard Studio › Recordings**, each named by the first 20 characters of the SHA-256 of the spoken text, such as `052d71d32f3aa290f9a5.m4a`.
 - **Add and edit cards,** and see statistics.
 
 Cards drawn on pictures are left as they are in the note and are not asked yet.
