@@ -78,6 +78,15 @@ final class CourseTests: XCTestCase {
         XCTAssertEqual(Note.merging(newer, over: merged.text, base: newer, syntax: syntax).text, merged.text)
     }
 
+    func testAHighlightAddedLaterKeepsTheProgress() {
+        let mine = "What is a tree?\n?\nA plant\n" + due("a") + "\n", newer = "What is a ==tree==?\n?\nA plant\n"
+        for base in [nil, "What is a tree?\n?\nA plant\n"] {
+            let merged = Note.merging(newer, over: mine, base: base, syntax: syntax)
+            XCTAssertEqual(merged.text, newer + due("a") + "\n")
+            XCTAssertEqual([merged.added, merged.removed], [0, 0])
+        }
+    }
+
     func testMergeKeepsWhatWasWrittenHere() {
         let base = "a::1\n\nb::2\n", mine = "a::one\n" + due("a") + "\n\nb::2\n\nmine::x\n", newer = "a::1\n\nb::2\n\nc::3\n"
         let merged = Note.merging(newer, over: mine, base: base, syntax: syntax)

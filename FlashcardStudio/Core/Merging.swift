@@ -13,8 +13,10 @@ extension Note {
     public static func merging(_ newer: String, over mine: String, base: String?, syntax: CardSyntax) -> Merged {
         let old = Note(path: "", text: mine, syntax: syntax)
         var fresh = Note(path: "", text: newer, syntax: syntax), text = newer
-        func key(_ question: Question) -> String { "\(question.kind)|" + question.text.trimmed }
-        func front(_ question: Question) -> String { "\(question.kind)|" + (question.cards.first?.front.trimmed ?? question.text) }
+        // Highlighting a word does not make it another question
+        func plain(_ text: String) -> String { text.replacingOccurrences(of: "==", with: "").trimmed }
+        func key(_ question: Question) -> String { "\(question.kind)|" + plain(question.text) }
+        func front(_ question: Question) -> String { "\(question.kind)|" + plain(question.cards.first?.front ?? question.text) }
 
         var before = Set<String>(), madeHere: [Question] = []
         if let base {
