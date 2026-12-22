@@ -1,0 +1,47 @@
+# Flashcard Studio for iPhone
+
+Flashcards that live in plain Markdown notes, studied on an iPhone. On a folding iPhone the question is on the left page and the answer on the right.
+
+It reads the same notes as the [Flashcard Studio plugin for Obsidian](https://github.com/Almalkiid/flashcard-studio) and writes the same schedule under each card. It is a separate app, written in Swift. It has no account, no ads and no tracking, and it does not use the network.
+
+## What it does
+
+- **Decks are folders.** Pick a folder of notes and the app copies it in. The folder you picked is only read.
+- **Every kind of text card:** `question::answer`, `question:::answer` in both directions, several lines with `?` or `??`, blanks with `{{word}}` (and `==word==` if you turn it on), and callouts.
+- **Multiple choice** from a task list in the answer.
+- **Spaced repetition with FSRS-7**, with daily limits, undo, flags, and cards set aside.
+- **Read aloud** with the best voice on the phone.
+- **Add and edit cards,** and see statistics.
+
+Cards drawn on pictures are left as they are in the note and are not asked yet.
+
+## Build it
+
+Built with Xcode 27.3, for iOS 17 and later. Open `FlashcardStudio.xcodeproj`, choose your team under Signing, change the bundle identifier to your own, and run.
+
+The first start offers a small sample deck.
+
+## Your notes
+
+The app's notes are in the Files app, in **On My iPhone › Flashcard Studio › Decks**. Deleting the app deletes them, so keep a copy. Copying the same folder in again adds only the notes that are new; a note that is already there keeps its text and its schedule.
+
+## Tests
+
+```
+swift test
+```
+
+runs the rules on a Mac. They are checked against the plugin itself: `parity/` runs the plugin's own code on made-up notes and answers, and the Swift code must give the same results. To make those files again, with a copy of the plugin that has its packages installed:
+
+```
+node parity/build.mjs <plugin folder> parity/notes.ts parity/out/notes.cjs
+node parity/out/notes.cjs > FlashcardStudioTests/Fixtures/notes.json
+node parity/build.mjs <plugin folder> parity/schedule.ts parity/out/schedule.cjs
+node parity/out/schedule.cjs > FlashcardStudioTests/Fixtures/schedule.json
+```
+
+The screen tests run from Xcode. They start with only the sample deck, and only in the simulator.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
